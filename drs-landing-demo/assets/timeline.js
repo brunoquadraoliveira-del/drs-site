@@ -20,7 +20,7 @@
   const allPosts = records.filter(record => record.sourceType === "publicação do Instagram");
   const years = [...new Set(records.map(record => record.year))].sort((a, b) => a - b);
   const pageSize = 12;
-  const state = { year: "all", month: "all", service: "all", query: "", city: "", shown: pageSize, playing: false, playTimer: null };
+  const state = { year: "all", month: "all", service: "all", query: "", city: "", sort: "desc", shown: pageSize, playing: false, playTimer: null };
   const $ = selector => document.querySelector(selector);
   const yearControls = $("#year-controls");
   const monthControls = $("#month-controls");
@@ -70,7 +70,10 @@
     }
     return true;
   });
-  const normalizeRecordOrder = list => list.slice().sort((a, b) => monthDate(a).localeCompare(monthDate(b)) || a.id.localeCompare(b.id));
+  const normalizeRecordOrder = list => {
+    const ordered = list.slice().sort((a, b) => monthDate(a).localeCompare(monthDate(b)) || a.id.localeCompare(b.id));
+    return state.sort === "asc" ? ordered : ordered.reverse();
+  };
   const cityKey = place => `${place.city}|${place.state}`;
   const getCitySummary = list => {
     const cities = new Map();
@@ -542,6 +545,19 @@
     else dialog.setAttribute("open", "");
   }
 
+  // Os dados de origem guardam notas de trabalho internas; aqui elas viram textos para o visitante.
+  const publicSourceLabels = {
+    "informação confirmada pelo cliente": "Informação da DRS"
+  };
+  const publicDateNotes = {
+    "data de campo informada": { title: "Período do serviço" },
+    "mês da publicação": { title: "Referência: mês da publicação" },
+    "mês informado por Douglas": { title: "Período informado pela DRS", copy: "Mês do serviço informado pela equipe da DRS." },
+    "período aproximado informado pelo cliente": { title: "Período informado pela DRS", copy: "Período aproximado informado pela equipe da DRS." },
+    "ano confirmado; dezembro inferido pela relação com o primeiro serviço": { title: "Data da fundação" },
+    "mês de campo citado; ano não confirmado": { title: "Referência cronológica", copy: "A publicação cita janeiro, mas não confirma o ano do trabalho." }
+  };
+
   function renderDialog() {
     const record = dialogRecord;
     if (!record) return;
@@ -590,7 +606,7 @@
     } else {
       const placeholder = document.createElement("div");
       placeholder.style.cssText = "display:grid;place-items:center;height:100%;padding:36px;color:#b6cbc3;text-align:center;font:500 11px var(--tl-mono);letter-spacing:.1em;text-transform:uppercase";
-      placeholder.textContent = "Registro de campo · DRS";
+      placeholder.textContent = "DRS · Consultoria e Tecnologia Florestal";
       media.append(placeholder);
     }
     const copy = document.createElement("div");
@@ -603,7 +619,7 @@
     close.addEventListener("click", () => dialog.close());
     const eyebrow = document.createElement("div");
     eyebrow.className = "tl-eyebrow";
-    eyebrow.textContent = record.sourceType;
+    eyebrow.textContent = publicSourceLabels[record.sourceType] || record.sourceType;
     const title = document.createElement("h2");
     title.id = "dialog-title";
     title.textContent = record.service;
@@ -629,9 +645,10 @@
     const note = document.createElement("div");
     note.className = "tl-dialog-note";
     const noteTitle = document.createElement("strong");
-    noteTitle.textContent = record.dateReference || "Referência cronológica";
+    const publicNote = publicDateNotes[record.dateReference] || {};
+    noteTitle.textContent = publicNote.title || record.dateReference || "Referência cronológica";
     const noteCopy = document.createElement("span");
-    noteCopy.textContent = record.dateNote || (record.displayDate ? "O ano foi confirmado; o mês e o dia exatos não foram informados." : record.dateIsWorkDate ? "O período de serviço aparece como informado na fonte reunida." : "Quando a data de campo não estava identificada, foi usado o mês da publicação como referência, conforme orientação do cliente.");
+    noteCopy.textContent = publicNote.copy || record.dateNote || (record.displayDate ? "O ano foi confirmado; o mês e o dia exatos não foram informados." : record.dateIsWorkDate ? "Período do serviço conforme informado no registro original." : "A publicação não informa a data do trabalho em campo; por isso, o mês da publicação é usado como referência.");
     note.append(noteTitle, noteCopy);
     copy.append(close, eyebrow, title, summary, metadata, note);
     dialogContent.append(media, copy);
@@ -666,7 +683,7 @@
   }
 
   function renderPeriodHint() {
-    if (state.year === "all") $("#period-hint").textContent = "Todos os anos e meses · registros em ordem cronológica";
+    if (state.year === "all") $("#period-hint").textContent = "Todos os anos e meses · escolha um ano ou a ordem dos registros";
     else if (state.month === "all") $("#period-hint").textContent = `Todos os meses de ${state.year} · selecione uma faixa para explorar mais de perto`;
     else $("#period-hint").textContent = `${fullMonths[Number(state.month) - 1]} de ${state.year} · publicações e períodos de campo registrados`;
     yearControls.querySelectorAll(".tl-year").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.year === String(state.year))));
@@ -724,6 +741,11 @@
       state.service = event.target.value;
       state.shown = pageSize;
       renderAll();
+    });
+    $("#sort-order").addEventListener("change", event => {
+      state.sort = event.target.value === "asc" ? "asc" : "desc";
+      state.shown = pageSize;
+      renderCards(visibleRecords());
     });
     $("#clear-filters").addEventListener("click", () => {
       stopPlayback();
